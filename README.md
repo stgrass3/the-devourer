@@ -33,7 +33,7 @@ warnings.
 </p>
 
 A 30-second launch film: a deleted file's data comes back until The Devourer
-writes over it four times. [Watch it](docs/launch-film.mp4) (1080p, 144 fps, with
+writes over it four times. [Watch it](docs/launch-film.mp4) (1080p, 60 fps, with
 sound).
 
 ## Quick deletion demonstration
@@ -478,7 +478,7 @@ software may still create independent logs or copies outside the app's control.
 │   ├── icon.png                 # Windows application icon
 │   └── readme.png               # README hero artwork
 ├── docs/
-│   ├── launch-film.mp4          # 30 s launch film (1080p, 144 fps)
+│   ├── launch-film.mp4          # 30 s launch film (1080p, 60 fps)
 │   └── launch-film-poster.jpg   # Its final frame
 ├── test/
 │   ├── electron-smoke.js        # Real Electron IPC/UI/delete E2E test
