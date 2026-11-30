@@ -28,13 +28,11 @@ warnings.
 
 ## Launch film
 
-<p align="center">
-  <a href="docs/launch-film.mp4"><img src="docs/launch-film-poster.jpg" width="620" alt="The Devourer launch film: select to play" /></a>
-</p>
+https://github.com/user-attachments/assets/b0576172-9b88-4cfb-8d0e-4c8f58d45400
 
 A 30-second launch film: a deleted file's data comes back until The Devourer
-writes over it four times. [Watch it](docs/launch-film.mp4) (1080p, 60 fps, with
-sound).
+writes over it four times (1080p, 60 fps, with sound).
+[Download it](https://github.com/stgrass3/the-devourer/raw/main/docs/launch-film.mp4).
 
 ## Quick deletion demonstration
 
