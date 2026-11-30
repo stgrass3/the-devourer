@@ -40,16 +40,29 @@ Test the app on an unimportant file first if you have never used it before.
 
 ## Delete a file step by step
 
-1. Open `The-Devourer-1.0.3-portable-x64.exe`.
+1. Open `The-Devourer-1.1.0-portable-x64.exe`.
 2. Choose a deletion mode. **Normal** is the right choice for most people.
-3. Click the trash bin to open the file picker, or drag one file onto the app.
-4. Read the displayed file name and warning carefully.
-5. Click the armed trash bin again to start.
-6. Do not close the app while the progress bar is moving.
-7. Wait for `100%` and the completion message.
+3. Drag one file onto the app, or select **Choose file** (or press `Ctrl+O`).
+4. Read the displayed file name, size, and folder carefully.
+5. Press and hold **Hold to devour** for about a second until it starts. (If you
+   set **Confirm by** to **Clicking twice** in Settings, click **Devour** twice
+   instead.)
+6. Leave the app open while it works. If you try to close it, it asks first.
+7. Wait for **Devoured**. If there are warnings, read them, then select **Done**.
 
-Selecting a file does not immediately delete it. The second click is the final
-confirmation that starts permanent deletion.
+Selecting a file does not delete it. Holding the button is the final
+confirmation; a quick click only reminds you to hold. To back out, let go
+early, select **Cancel**, or press `Esc`. Keyboard users can hold `Enter` or
+`Space`. Screen-reader users activate the button twice within five seconds.
+
+While it works, the grid in the middle of the window shows each pass: the
+squares go blank (zeroes), solid (ones), scrambled (random data), and blank
+again, then flatten into a line when the file is removed. The grid is an
+illustration of the passes; the app never reads or shows your file's contents.
+The Windows taskbar button shows progress too, so you can minimize the app.
+
+The app follows your Windows light or dark mode, and it turns its animations
+off when Windows is set to reduce motion.
 
 ## Which mode should I use?
 
@@ -64,8 +77,25 @@ to absolute zero. It may still write a huge amount of data. Avoid it on an SSD
 unless you accept the extra wear and understand that SSD hardware can keep
 hidden copies internally.
 
-If Windows asks for administrator approval, the app restarts after approval.
-Choose the file again when it reopens.
+Aggressive and Extreme need administrator rights. When you pick one, the app
+explains what the mode adds. Select **Restart as admin** and approve the Windows
+prompt, and the app reopens in that mode. Choose the file again when it
+reopens. Select **Not now** (or press `Esc`) to stay in Normal mode.
+
+## Settings
+
+Select the gear at the top right, or press `Ctrl+,`. Changes save
+automatically.
+
+- **Theme**: follow Windows, or always light or dark.
+- **Reduce motion**: turns the animations off. When it is off, the app follows
+  the Windows animation setting.
+- **Confirm by**: hold the button (the default), or click it twice if holding
+  is hard for you.
+- **Dismiss clean results**: return to the start a few seconds after a result
+  with no warnings. Results with warnings always stay until you close them.
+- **Keep on top**: keep the window above other windows, handy for dragging
+  files in.
 
 ## How deletion works, in simple terms
 
@@ -162,8 +192,9 @@ and sync clients can also hold files briefly. Wait a moment and try again.
 
 ### Aggressive or Extreme returns to Normal
 
-Approve the Windows administrator prompt. After the app restarts, select your
-mode and file again.
+Select **Restart as admin** in the app's prompt, then approve the Windows
+administrator prompt. If Windows does not grant access, the app tells you and
+stays in Normal mode. After the app restarts, choose your file again.
 
 ### Extreme mode is taking a long time
 
@@ -179,11 +210,17 @@ on the release page before running it.
 
 ### The app reports an error
 
-Read the message before retrying. Confirm the file still exists, is a regular
-local file, is not locked, and that you have access to it. If the problem keeps
+Errors stay on screen until you select **OK**. Each one says what went wrong,
+what to do next, and, when the problem was caught before any data was written,
+"Nothing was overwritten". Confirm the file still exists, is a regular local
+file, is not locked, and that you have access to it. If the problem keeps
 happening, open an issue on the [GitHub issue tracker](https://github.com/stgrass3/the-devourer/issues)
 with the error text and the steps that produced it. Do not attach the sensitive
 file itself.
+
+### I clicked the button and nothing happened
+
+Press and hold it for about a second. A quick click never deletes anything.
 
 ## Privacy
 

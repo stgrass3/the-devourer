@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -8,6 +8,8 @@ const { pathToFileURL } = require('url');
 
 let mainWindow;
 let activeWorker = null;
+let closeApproved = false;
+let closePromptOpen = false;
 
 const targetRegistry = new Map();
 const TARGET_TTL_MS = 10 * 60 * 1000;
@@ -16,6 +18,59 @@ const STARTUP_SECURE_MODE = parseSecureModeArgument(process.argv);
 const IS_SMOKE_TEST = process.argv.includes('--smoke-test');
 
 let administratorCheck;
+
+const SETTINGS_DEFAULTS = Object.freeze({
+  theme: 'system',
+  motion: 'system',
+  confirm: 'hold',
+  onTop: false,
+  autoDismiss: true,
+});
+const SETTING_RULES = Object.freeze({
+  theme: (v) => ['system', 'light', 'dark'].includes(v),
+  motion: (v) => ['system', 'reduced'].includes(v),
+  confirm: (v) => ['hold', 'double'].includes(v),
+  onTop: (v) => typeof v === 'boolean',
+  autoDismiss: (v) => typeof v === 'boolean',
+});
+let settingsCache = null;
+
+function settingsFile() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+// The renderer is untrusted input here: only known keys with valid values ever reach memory or disk.
+function settings() {
+  if (settingsCache) return settingsCache;
+  let stored = {};
+  try {
+    stored = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {};
+  } catch (_) {
+    // First run, or an unreadable file: start from the defaults.
+  }
+  settingsCache = { ...SETTINGS_DEFAULTS };
+  for (const [key, valid] of Object.entries(SETTING_RULES)) {
+    if (Object.hasOwn(stored, key) && valid(stored[key])) settingsCache[key] = stored[key];
+  }
+  return settingsCache;
+}
+
+function saveSettings() {
+  if (IS_SMOKE_TEST) return;
+  try {
+    const file = settingsFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(settingsCache, null, 2), 'utf8');
+    fs.renameSync(`${file}.tmp`, file);
+  } catch (error) {
+    appendDiagnostic('settings-save-failed', { message: error.message });
+  }
+}
+
+function applySetting(key, value) {
+  if (key === 'theme') nativeTheme.themeSource = value;
+  if (key === 'onTop' && mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(value);
+}
 
 function parseSecureModeArgument(args) {
   const prefix = '--secure-mode=';
@@ -91,6 +146,8 @@ async function restartAsAdministrator(mode) {
 }
 
 async function createWindow({ show = true, smoke = false } = {}) {
+  const prefs = settings();
+  nativeTheme.themeSource = prefs.theme;
   mainWindow = new BrowserWindow({
     width: 620,
     height: 520,
@@ -98,7 +155,7 @@ async function createWindow({ show = true, smoke = false } = {}) {
     resizable: false,
     frame: false,
     transparent: true,
-    alwaysOnTop: false,
+    alwaysOnTop: prefs.onTop,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -109,7 +166,10 @@ async function createWindow({ show = true, smoke = false } = {}) {
   });
 
   mainWindow.on('unresponsive', () => appendDiagnostic('window-unresponsive'));
-  mainWindow.on('close', () => appendDiagnostic('window-close'));
+  mainWindow.on('close', (event) => {
+    appendDiagnostic('window-close');
+    confirmCloseDuringShred(event);
+  });
   mainWindow.on('closed', () => appendDiagnostic('window-closed'));
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     appendDiagnostic('render-process-gone', details);
@@ -120,10 +180,10 @@ async function createWindow({ show = true, smoke = false } = {}) {
     }
   });
 
-  await mainWindow.loadFile(
-    path.join(__dirname, 'index.html'),
-    smoke ? { query: { smoke: '1' } } : undefined,
-  );
+  // The motion choice rides on the URL so the first frame already honours it.
+  const query = { motion: prefs.motion };
+  if (smoke) query.smoke = '1';
+  await mainWindow.loadFile(path.join(__dirname, 'index.html'), { query });
   return mainWindow;
 }
 
@@ -145,6 +205,9 @@ async function validateLoadedWindow(window) {
         'resolvePath',
         'registerDroppedFile',
         'onProgress',
+        'getSettings',
+        'setSetting',
+        'restartElevated',
       ];
       const invalidTarget = await window.devourer.shredFile('__devourer_smoke_invalid_target__');
       return {
@@ -158,7 +221,7 @@ async function validateLoadedWindow(window) {
     })()
   `);
 
-  if (!result.noticeVisible || !result.noticeText.includes('BEST-EFFORT ONLY')) {
+  if (!result.noticeVisible || !/best-effort only/i.test(result.noticeText)) {
     throw new Error('pre-delete best-effort warning is missing or hidden');
   }
   if (result.modeButtons !== 3 || !result.apiReady || !SHRED_MODES.has(result.startupMode)) {
@@ -175,6 +238,33 @@ async function runSmokeTest() {
     await validateLoadedWindow(window);
   } finally {
     if (!window.isDestroyed()) window.destroy();
+  }
+}
+
+// Killing the worker mid-pass strands a half-wiped, randomly named file (or Extreme's filler files).
+async function confirmCloseDuringShred(event) {
+  if (!activeWorker || closeApproved) return;
+  event.preventDefault();
+  if (closePromptOpen) return;
+
+  closePromptOpen = true;
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'Still devouring',
+      message: 'Stop The Devourer in the middle of a deletion?',
+      detail: 'Closing now stops the wipe partway. The file can be left partly overwritten under a random name, and Extreme mode can leave temporary wipe files behind.',
+      buttons: ['Keep devouring', 'Close anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+      closeApproved = true;
+      mainWindow.close();
+    }
+  } finally {
+    closePromptOpen = false;
   }
 }
 
@@ -264,6 +354,7 @@ function runShredWorker(target, options) {
       if (settled) return;
       settled = true;
       activeWorker = null;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1);
       resolve(result);
     };
 
@@ -273,6 +364,7 @@ function runShredWorker(target, options) {
       if (message.type === 'progress') {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('shred-progress', message.progress);
+          mainWindow.setProgressBar(Math.max(0, Math.min(1, Number(message.progress?.pct) || 0)));
         }
         return;
       }
@@ -342,45 +434,50 @@ ipcMain.handle('get-startup-secure-mode', (event) => {
   return STARTUP_SECURE_MODE;
 });
 
+function normalizeMode(requestedMode) {
+  const normalizedMode = typeof requestedMode === 'string' ? requestedMode.toLowerCase() : 'normal';
+  return SHRED_MODES.has(normalizedMode) ? normalizedMode : 'normal';
+}
+
+// Asking is the renderer's job now (an in-app prompt); main only answers whether elevation is needed.
 ipcMain.handle('request-secure-mode', async (event, requestedMode) => {
   assertTrustedSender(event);
-  const normalizedMode = typeof requestedMode === 'string' ? requestedMode.toLowerCase() : 'normal';
-  const mode = SHRED_MODES.has(normalizedMode) ? normalizedMode : 'normal';
+  const mode = normalizeMode(requestedMode);
+  if (mode === 'normal' || await isRunningAsAdministrator()) return { approved: true, mode };
+  return { approved: false, needsElevation: true, mode };
+});
 
-  if (mode === 'normal' || await isRunningAsAdministrator()) {
-    return { approved: true, mode };
-  }
-
-  const operation = mode === 'extreme'
-    ? 'ReTrim and free-space wiping both require administrator privileges.'
-    : 'ReTrim requires administrator privileges.';
-  const result = await dialog.showMessageBox(mainWindow, {
-    type: 'warning',
-    title: 'Administrator access required',
-    message: `${mode === 'extreme' ? 'Extreme' : 'Aggressive'} mode requires administrator access`,
-    detail: `${operation}\n\nRestart The Devourer as administrator now? You will need to select the file again.`,
-    buttons: ['Yes, restart', 'No'],
-    defaultId: 0,
-    cancelId: 1,
-    noLink: true,
-  });
-
-  if (result.response !== 0) return { approved: false, mode: STARTUP_SECURE_MODE };
+// The Windows UAC prompt that follows stays the real consent gate.
+ipcMain.handle('restart-elevated', async (event, requestedMode) => {
+  assertTrustedSender(event);
+  const mode = normalizeMode(requestedMode);
+  if (mode === 'normal') return { ok: false, error: 'Normal mode does not need administrator access.' };
+  if (activeWorker) return { ok: false, error: 'Wait for the current deletion to finish first.' };
 
   try {
     await restartAsAdministrator(mode);
-    app.quit();
-    return { approved: false, restarting: true, mode };
   } catch (error) {
-    await dialog.showMessageBox(mainWindow, {
-      type: 'error',
-      title: 'Administrator restart failed',
-      message: 'The Devourer could not restart as administrator',
-      detail: error.message || 'The Windows administrator prompt may have been canceled.',
-      buttons: ['OK'],
-    });
-    return { approved: false, mode: STARTUP_SECURE_MODE };
+    appendDiagnostic('elevation-failed', { message: String(error.message || '').split(/\r?\n/)[0] });
+    return { ok: false, error: "Windows didn't grant administrator access, so nothing changed." };
   }
+  setImmediate(() => app.quit());
+  return { ok: true };
+});
+
+ipcMain.handle('get-settings', (event) => {
+  assertTrustedSender(event);
+  return { ...settings() };
+});
+
+ipcMain.handle('set-setting', (event, key, value) => {
+  assertTrustedSender(event);
+  if (typeof key !== 'string' || !Object.hasOwn(SETTING_RULES, key) || !SETTING_RULES[key](value)) {
+    return { ok: false, settings: { ...settings() } };
+  }
+  settings()[key] = value;
+  applySetting(key, value);
+  saveSettings();
+  return { ok: true, settings: { ...settings() } };
 });
 
 ipcMain.handle('shred-file', async (event, targetId, options) => {
